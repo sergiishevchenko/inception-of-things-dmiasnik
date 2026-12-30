@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/sergiishevchenko/inception-of-things-sshevche.git
+    repoURL: https://github.com/sergiishevchenko/inception-of-things-dmiasnik.git
     targetRevision: HEAD
     path: p3/confs/manifests
   destination:

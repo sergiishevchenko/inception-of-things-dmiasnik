@@ -81,14 +81,14 @@ p3/
 - Defense on a **Linux VM** (macOS host): see [`docs/setup/vm-setup.md`](../docs/setup/vm-setup.md)
 - **Docker** (Docker Desktop or Docker Engine)
 - Internet access (to pull images and clone repos)
-- Public GitHub repository: https://github.com/sergiishevchenko/inception-of-things-sshevche.git
+- Public GitHub repository: https://github.com/sergiishevchenko/inception-of-things-dmiasnik.git
 
 ## Installation & Usage
 
 ### 1. Prepare the GitHub repository
 
 The manifests are stored in this project's repository:
-`https://github.com/sergiishevchenko/inception-of-things-sshevche.git` (path: `p3/confs/manifests/`)
+`https://github.com/sergiishevchenko/inception-of-things-dmiasnik.git` (path: `p3/confs/manifests/`)
 
 Argo CD will automatically pull from this repo.
 
@@ -98,7 +98,7 @@ Argo CD will automatically pull from this repo.
 
 ```yaml
 source:
-  repoURL: https://github.com/sergiishevchenko/inception-of-things-sshevche.git
+  repoURL: https://github.com/sergiishevchenko/inception-of-things-dmiasnik.git
   targetRevision: HEAD
   path: p3/confs/manifests
 ```
@@ -202,7 +202,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/sergiishevchenko/inception-of-things-sshevche.git
+    repoURL: https://github.com/sergiishevchenko/inception-of-things-dmiasnik.git
     targetRevision: HEAD      # Track the latest commit
     path: p3/confs/manifests  # Directory containing K8s manifests
   destination:
