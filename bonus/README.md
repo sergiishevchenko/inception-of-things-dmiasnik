@@ -1,0 +1,269 @@
+# Bonus: GitLab Integration
+
+## Overview
+
+The bonus part extends Part 3 by replacing the public GitHub repository with a **locally hosted GitLab instance** running inside the K3d Kubernetes cluster. This creates a fully self-contained CI/CD environment where the Git server, the GitOps controller (Argo CD), and the application all run within the same cluster.
+
+## Architecture
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│                    K3d cluster: iot-bonus (Docker)                     │
+│                                                                        │
+│  ┌────────────────┐   ┌──────────────────┐   ┌────────────────────┐    │
+│  │  NS: gitlab    │   │  NS: argocd      │   │  NS: dev           │    │
+│  │                │   │                  │   │                    │    │
+│  │ ┌────────────┐ │   │ ┌──────────────┐ │   │ ┌────────────────┐ │    │
+│  │ │ GitLab CE  │◄├───┤►│  Argo CD     │─┼───┤►│ wil-playground │ │    │
+│  │ │ Git / HTTP │ │   │ │ Server       │ │   │ │ :8888 v1/v2    │ │    │
+│  │ └────────────┘ │   │ └──────────────┘ │   │ └────────────────┘ │    │
+│  └────────────────┘   └──────────────────┘   └────────────────────┘    │
+│                                                                        │
+└────────────────────────────────────────────────────────────────────────┘
+         │                         │                         │
+         │ port-forward            │ k3d LB                  │ k3d LB
+         ▼ :8181 → :80              ▼ :9080 → :80            ▼ :9888→:8888
+    GitLab Web UI              Argo CD UI              Application API
+```
+
+## How It Works
+
+### GitLab CE in Kubernetes
+- GitLab Community Edition runs as a single pod in the `gitlab` namespace
+- Uses a PersistentVolumeClaim for data persistence
+- Exposed internally as `gitlab.gitlab.svc.cluster.local`
+- Accessible from the host via `kubectl port-forward`
+
+### One cluster, not separate VMs
+
+K3d creates **one** cluster (`iot-bonus`) in Docker. GitLab, Argo CD, and the app are pods in the **same** cluster, in namespaces `gitlab`, `argocd`, and `dev` — not three separate virtual machines. **Nodes** and **pods**: [`docs/bonus/config-guide.md`](../docs/bonus/config-guide.md) § *Nodes in the cluster*, *Pods in the cluster* (Argo CD table in [`docs/p3/config-guide.md`](../docs/p3/config-guide.md)).
+
+### Full GitOps Loop (No External Dependencies)
+1. Developer pushes code to **local GitLab** (inside the cluster)
+2. **Argo CD** monitors the GitLab repository via the in-cluster service URL
+3. When changes are detected, Argo CD syncs the application in the `dev` namespace
+4. Everything happens within the cluster — no external Git provider needed
+
+### GitLab Configuration
+The GitLab instance is configured with reduced resource usage to run in a development cluster:
+- Image: `gitlab/gitlab-ce:latest` (official CE on Docker Hub)
+- Prometheus and KAS disabled (Grafana removed upstream in recent CE; do not set `grafana['enable']`)
+- Sidekiq limited to 3 concurrent jobs
+- PostgreSQL shared buffers reduced to 128MB
+- Puma limited to 1 worker process
+- Initial root password: `RootIot42Bonus!`
+- `scripts/gitlab-bootstrap.sh` seeds DB and ensures `root` / `RootIot42Bonus!` after deploy
+
+## File Structure
+
+```
+bonus/
+├── scripts/
+│   ├── setup.sh                  # Full setup: K3d + GitLab + Argo CD
+│   └── gitlab-bootstrap.sh       # Ensure root user and password (also run standalone)
+└── confs/
+    ├── gitlab.yaml               # GitLab K8s manifests (Deployment, Service, PVC)
+    ├── argocd-app-gitlab.yaml    # Argo CD Application pointing to local GitLab
+    └── manifests/
+        └── deployment.yaml       # App manifests to push into GitLab project
+```
+
+See [`docs/bonus/config-guide.md`](../docs/bonus/config-guide.md) (§ *Pods in the cluster*).
+
+## Prerequisites
+
+- Defense on a **Linux VM** (macOS host): see [`docs/setup/vm-setup.md`](../docs/setup/vm-setup.md)
+- **Docker** (Docker Desktop or Docker Engine)
+- At least **8 GB RAM** available (GitLab is memory-intensive)
+- Internet access (to pull Docker images)
+
+## Installation & Usage
+
+### 1. Run the setup script
+
+```bash
+cd bonus
+bash scripts/setup.sh
+```
+
+The script installs:
+1. Docker, K3d, kubectl, Helm (if not present)
+2. Creates a K3d cluster with port mappings
+3. Creates `argocd`, `dev`, and `gitlab` namespaces
+4. Deploys GitLab CE in the `gitlab` namespace (first boot often **15–25 minutes**)
+5. Runs `gitlab-bootstrap.sh` (root account + `RootIot42Bonus!`; re-run if `GitLab not ready`)
+6. Installs Argo CD in the `argocd` namespace
+7. Prints access information
+
+### 2. Access GitLab
+
+```bash
+# Port-forward GitLab
+kubectl port-forward svc/gitlab -n gitlab 8181:80 &
+
+# Open in browser
+open http://localhost:8181
+```
+
+Login credentials:
+- **Username:** `root`
+- **Password:** `RootIot42Bonus!`
+
+If login fails after setup, run:
+
+```bash
+bash scripts/gitlab-bootstrap.sh
+```
+
+### 3. Create a project in GitLab
+
+1. Log into GitLab at `http://localhost:8181`
+2. Click **"New project"** → **"Create blank project"**
+3. Name it `playground` (or any name)
+4. Set visibility to **Internal** or **Public**
+5. Click **Create project**
+
+### 4. Push manifests to GitLab
+
+```bash
+# Clone the empty repo (use the in-cluster URL for Argo CD,
+# but localhost for your local git operations)
+mkdir -p /tmp/gitlab-repo/manifests
+
+# Create the deployment manifest
+cat > /tmp/gitlab-repo/manifests/deployment.yaml << 'EOF'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wil-playground
+  namespace: dev
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wil-playground
+  template:
+    metadata:
+      labels:
+        app: wil-playground
+    spec:
+      containers:
+        - name: playground
+          image: wil42/playground:v1
+          ports:
+            - containerPort: 8888
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wil-playground
+  namespace: dev
+spec:
+  type: LoadBalancer
+  selector:
+    app: wil-playground
+  ports:
+    - port: 8888
+      targetPort: 8888
+EOF
+
+cd /tmp/gitlab-repo
+git init
+git add .
+git commit -m "Initial deployment with v1"
+git remote add origin http://localhost:8181/root/playground.git
+git push -u origin main
+# Enter: root / RootIot42Bonus!
+```
+
+### 5. Configure Argo CD to use GitLab
+
+The `argocd-app-gitlab.yaml` points to the internal GitLab service URL:
+
+```yaml
+source:
+  repoURL: http://gitlab.gitlab.svc.cluster.local/root/playground.git
+```
+
+Apply it:
+```bash
+kubectl apply -f confs/argocd-app-gitlab.yaml
+```
+
+**Register the GitLab repo in Argo CD** (required — GitLab is not public like GitHub in Part 3):
+
+**Option A — UI (recommended):** open http://localhost:9080 → **Settings → Repositories → Connect repo** → HTTPS → URL `http://gitlab.gitlab.svc.cluster.local/root/playground.git`, user `root`, password `RootIot42Bonus!`.
+
+**Option B — CLI:** see [`docs/bonus/checklist.md`](../docs/bonus/checklist.md) §6 (needs `kubectl port-forward` on `:9090` because the CLI uses gRPC on port 443, not the HTTP mapping on `:9080`).
+
+### 6. Access Argo CD
+
+Open **http://localhost:9080** (k3d maps host port 9080 to the Argo CD LoadBalancer).
+
+Login:
+- **Username:** `admin`
+- **Password:** printed during setup / in `/tmp/argocd-password`
+
+### 7. Verify everything works
+
+```bash
+# Check all namespaces
+kubectl get ns
+# Should show: argocd, dev, gitlab (among others)
+
+# Check GitLab
+kubectl get pods -n gitlab
+
+# Check Argo CD
+kubectl get pods -n argocd
+
+# Check application
+kubectl get pods -n dev
+
+# Test application
+curl http://localhost:9888/
+# Expected: {"status":"ok", "message": "v1"}
+```
+
+### 8. Demonstrate version update
+
+```bash
+cd /tmp/gitlab-repo
+sed -i '' 's/wil42\/playground:v1/wil42\/playground:v2/g' manifests/deployment.yaml
+git add .
+git commit -m "Update to v2"
+git push
+
+# Wait for Argo CD to sync (automated, usually within 3 minutes)
+sleep 30
+
+curl http://localhost:9888/
+# Expected: {"status":"ok", "message": "v2"}
+```
+
+### 9. Tear down
+
+```bash
+k3d cluster delete iot-bonus
+```
+
+## GitLab Kubernetes Manifest Explained
+
+The `gitlab.yaml` creates:
+
+| Resource | Purpose |
+|----------|---------|
+| **PersistentVolumeClaim** | 10Gi storage for GitLab data (repos, uploads, etc.) |
+| **Secret** | Initial root password (`RootIot42Bonus!` base64-encoded) |
+| **Deployment** | GitLab CE container with optimized settings |
+| **Service** (ClusterIP) | Internal access on ports 80, 443, 22 |
+
+### GitLab Environment Tuning
+```
+prometheus_monitoring['enable'] = false
+gitlab_kas['enable'] = false
+sidekiq['max_concurrency'] = 3
+postgresql['shared_buffers'] = "128MB"
+puma['worker_processes'] = 1
+gitlab_rails['initial_root_password'] = 'RootIot42Bonus!'
+```
