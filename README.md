@@ -4,7 +4,6 @@
 
 Progress from a 2-node K3s cluster (Vagrant) to Ingress routing, then K3d + Argo CD with public GitHub, and optionally local GitLab in the cluster.
 
-**Subject:** [`docs/en.subject.pdf`](docs/en.subject.pdf)  
 **Team logins:** p1 and p2 — `dmiasnik` (VMs `dmiasnikS`, `dmiasnikSW`). p3 — GitHub repo `inception-of-things-dmiasnik`.
 
 ---
@@ -195,58 +194,6 @@ git config --global credential.helper store
 git push origin main
 ```
 
----
-
-## Where to run what
-
-The subject expects work **in a virtual machine**.
-
-| Environment | p1 / p2 | p3 / bonus |
-|-------------|---------|------------|
-| **School PC** (Intel + VirtualBox) | Nested Ubuntu VM | Same VM |
-| **MacBook M1/M2** | Vagrant on macOS host | Linux VM (UTM) recommended |
-| **MacBook M3+** | Nested virt in Linux VM possible | Same VM |
-
-| Guide | Use when |
-|-------|----------|
-| [`docs/setup/school-defense.md`](docs/setup/school-defense.md) | School Linux + VirtualBox |
-| [`docs/setup/vm-setup.md`](docs/setup/vm-setup.md) | MacBook + UTM |
-| [`docs/setup/p1-nested-virt.md`](docs/setup/p1-nested-virt.md) | p1/p2 inside Linux VM (KVM) |
-
----
-
-## Defense order
-
-Run **one part at a time** on limited RAM. Destroy/stop the previous before starting the next.
-
-```
-p1  ──►  destroy  ──►  p2  ──►  destroy  ──►  p3  ──►  (optional) bonus
-```
-
-| Part | What to show |
-|------|--------------|
-| **p1** | 2 VMs, static IPs, passwordless SSH, `kubectl get nodes` |
-| **p2** | Ingress, 3 apps, Host routing, app2 replicas |
-| **p3** | k3d cluster, namespaces `argocd` + `dev`, Argo CD synced, `curl` v1 → v2 after `git push` |
-| **bonus** | + namespace `gitlab`, push to local GitLab, same v1 → v2 demo |
-
-Bonus is evaluated **only if mandatory part is flawless**.
-
----
-
-## What `setup.sh` installs (p3 / bonus)
-
-Both scripts install if missing: **Docker**, **k3d**, **kubectl**. Bonus also installs **Helm** and **argocd** CLI (for optional terminal repo registration — see bonus checklist §6).
-
-| Step | p3 (`iot`) | bonus (`iot-bonus`) |
-|------|------------|---------------------|
-| k3d cluster | 1 server + 2 agents | same |
-| Namespaces | `argocd`, `dev` | `argocd`, `dev`, `gitlab` |
-| GitLab | — | GitLab CE + bootstrap |
-| Argo CD | install + `--insecure` + LoadBalancer | same |
-| Application | `argocd-app.yaml` → GitHub | `argocd-app-gitlab.yaml` → GitLab |
-
----
 
 ## RAM and cleanup
 
